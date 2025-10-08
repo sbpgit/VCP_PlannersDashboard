@@ -117,6 +117,29 @@
 }
 
 
+
+.scrollable-card .sapFCard .sapFCardContent {
+    max-height: 250px!important;
+    overflow-y: auto!important;
+    scrollbar-width: thin!important; /* Firefox */
+    scrollbar-color: #cccccc #f0f0f0!important; /* Firefox */
+}
+
+/* For Webkit browsers (Chrome, Safari) */
+.scrollable-card .sapFCard .sapFCardContent::-webkit-scrollbar {
+    width: 8px!important;
+}
+
+.scrollable-card .sapFCard .sapFCardContent::-webkit-scrollbar-track {
+    background: #f0f0f0!important;
+}
+
+.scrollable-card .sapFCard .sapFCardContent::-webkit-scrollbar-thumb {
+    background: #cccccc!important;
+    border-radius: 4px!important;
+}
+
+
        
 
 
