@@ -7,7 +7,27 @@
       "target": "/v2/$1",
       "destination": "ConfigProdAuth",
       "authenticationType": "xsuaa",
-      "csrfProtection": false
+      "csrfProtection": false,
+      "scope": {
+        "GET": [
+          "$XSAPPNAME.User"
+        ],
+        "PUT": [
+          "$XSAPPNAME.User"
+        ],
+        "PATCH": [
+          "$XSAPPNAME.User"
+        ],
+        "POST": [
+          "$XSAPPNAME.User"
+        ],
+        "DELETE": [
+          "$XSAPPNAME.User"
+        ],
+        "default": [
+          "$XSAPPNAME.User"
+        ]
+      }
     },
     {
       "source": "^/resources/(.*)$",
@@ -27,13 +47,11 @@
       "service": "html5-apps-repo-rt",
       "authenticationType": "xsuaa"
     },
-   {
-  "source": "^/cardapi/(.*)$",
-  "target": "/card/v1/$1",
-  "destination": "launchpad-dest",
-  "authenticationType": "xsuaa"
-}
-
-
+    {
+      "source": "^/cardapi/(.*)$",
+      "target": "/card/v1/$1",
+      "destination": "launchpad-dest",
+      "authenticationType": "xsuaa"
+    }
   ]
 }

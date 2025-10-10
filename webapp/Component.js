@@ -1,7 +1,8 @@
 sap.ui.define([
     "sap/ui/core/UIComponent",
+    "sap/ui/Device",
     "vcp/vcplanner/model/models"
-], (UIComponent, models) => {
+], (UIComponent, Device, models) => {
     "use strict";
 
     return UIComponent.extend("vcp.vcplanner.Component", {
@@ -21,6 +22,10 @@ sap.ui.define([
 
             // enable routing
             this.getRouter().initialize();
+            
+            var oRootPath = jQuery.sap.getModulePath("vcp.vcplanner");
+            var oImageModel = new sap.ui.model.json.JSONModel({ path: oRootPath });
+            this.setModel(oImageModel, "imageModel");
         }
     });
 });

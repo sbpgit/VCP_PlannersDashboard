@@ -4,30 +4,69 @@ sap.ui.define([
     "sap/ui/model/json/JSONModel"
 ], function (Controller, MessageBox, JSONModel) {
     "use strict";
-
+    var that;
     return Controller.extend("vcp.vcplanner.controller.View1", {
         onInit: function () {
-            var that = this;
-
-            var oModel = this.getOwnerComponent().getModel();
-
-            oModel.read("/getfactorylocdesc", {
+            that = this;
+            that.skip = 0;
+            that.oModel = this.getOwnerComponent().getModel();
+        },
+        onAfterRendering: function () {
+            that.data = [], that.locationData = [], that.prodData = [];
+            that.getLocProd();
+        },
+        getLocProd: function () {
+            var topCount = 30000;
+            that.oModel.read("/getfactorylocdesc", {
+                urlParameters: {
+                    "$skip": that.skip,
+                    "$top": topCount
+                },
                 success: function (oData) {
-                    var oJSON = new JSONModel(oData);
-                    that.byId("LocationSelect").setModel(oJSON, "locModel");
-                    that.byId("productSelect").setModel(oJSON, "locModel");
-
-                    // load initial Forecast card
-                    that._loadForecastCard();
-                    that.loadProcessAlertsCard();
-                    that.loadDataAlertsCard();
+                    sap.ui.core.BusyIndicator.show();
+                    if (oData.results && Array.isArray(oData.results)) {
+                        if (topCount == oData.results.length) {
+                            that.skip += parseInt(topCount);
+                            that.data = that.data.concat(oData.results);
+                            that.oGModel.setProperty("/locationProductData", that.data);
+                            that.getLocProd();
+                        } else {
+                            that.skip = 0;
+                            that.data = that.data.concat(oData.results);
+                            that.locationData = that.removeDuplicates(that.data, "DEMAND_LOC");
+                            that.locationData.sort((a, b) => a.DEMAND_DESC.localeCompare(b.DEMAND_DESC));
+                            var oJSONLocation = new sap.ui.model.json.JSONModel({ results1: that.locationData });
+                            that.prodData = that.removeDuplicates(that.data, "PRODUCT_ID");
+                            that.prodData.sort((a, b) => a.PROD_DESC.localeCompare(b.PROD_DESC));
+                            var oJSONProduct = new sap.ui.model.json.JSONModel({ results2: that.prodData });
+                            that.getView().setModel(oJSONLocation, "locModel");
+                            that.getView().setModel(oJSONProduct, "prodModel");
+                            that.byId("LocationSelect").setSelectedKey("");
+                            that.byId("productSelect").setSelectedKey("");
+                            that._loadForecastCard();
+                            that.loadProcessAlertsCard();
+                            // that.loadDataAlertsCard();
+                            // that._showEmptyAlertsCard("Data Alerts", "MyCardId");
+                            // that._showEmptyAlertsCard("System Alerts", "MyCardId1");
+                            // that._showEmptyAlertsCard("Exceptional Alerts", "MyCardId3");
+                            // that._showEmptyAlertsCard("Forecast Lags", "MyCardId2");
+                        }
+                    }
+                    else {
+                        sap.m.MessageToast.show("No data available for Locationa and Products")
+                    }
+                    sap.ui.core.BusyIndicator.hide();
                 },
                 error: function (oError) {
+                    sap.ui.core.BusyIndicator.hide();
                     console.error("Read failed:", oError);
                 }
             });
         },
-
+        removeDuplicates: function (data, unique) {
+            var check = new Set();
+            return data.filter(obj => !check.has(obj[unique]) && check.add(obj[unique]));
+        },
         // -------------------
         // Load Forecast Data
         // -------------------
@@ -37,11 +76,13 @@ sap.ui.define([
 
             oModel.read("/getForecastSnapshotLag", {
                 success: function (oData) {
+                    sap.ui.core.BusyIndicator.show();
                     var chartData = that._prepareChartData(oData.results);
                     var oManifest = that._buildCardManifest(chartData, "Forecast Snapshot Lag Analysis", "Forecast", oData.results);
                     that._applyCardManifest("MyCardId2", oManifest);
                 },
                 error: function (oError) {
+                    sap.ui.core.BusyIndicator.hide();
                     console.error("Read failed for forecast:", oError);
                     MessageBox.error("Failed to load forecast data: " + oError.message);
                 }
@@ -196,6 +237,7 @@ sap.ui.define([
                 oCard.detachConfigurationChange(this.onFilterChange, this);
                 oCard.attachConfigurationChange(this.onFilterChange, this);
             }
+            sap.ui.core.BusyIndicator.hide();
         },
 
 
@@ -419,185 +461,241 @@ sap.ui.define([
         _processAlertsData: function (oData) {
             var that = this;
 
-            // Handle various response formats
-            var results = oData.results || oData.value || oData.d?.results || oData.d?.value || [];
-
-            // If it's a direct array, use it
-            if (Array.isArray(oData)) {
-                results = oData;
+            // Normalize incoming payload shapes
+            var results = [];
+            try {
+                results = oData && (oData.results || oData.value || (oData.d && (oData.d.results || oData.d.value))) || [];
+                if (Array.isArray(oData)) results = oData;
+            } catch (e) {
+                results = [];
             }
+
+            console.log("[alerts] raw results length:", results && results.length);
 
             if (!results || results.length === 0) {
-                console.log("No alerts found");
-                that._showEmptyAlertsCard();
+                console.warn("[alerts] No alerts -> show empty cards");
+                that._setEmptyAlertCards();
                 return;
             }
 
-            console.log("Raw alerts data:", results);
+            // Keep only VCPLANNER alerts
+            var vcAlerts = results.filter(it => it && it.APPL === "VCPLANNER");
+            console.log("[alerts] VCPLANNER alerts count:", vcAlerts.length);
 
-            // Filter alerts based on APPL = "VCPLANNER" and specific MSGGRP
-            var processAlerts = results.filter(function (item) {
-                return item.APPL === "VCPLANNER" &&
-                    (item.MSGGRP === "DATA" || item.MSGGRP === "PROCESS_JOBS");
-            });
-
-            console.log("Filtered process alerts:", processAlerts);
-
-            // If no filtered alerts, show empty state
-            if (processAlerts.length === 0) {
-                console.log("No VCPLANNER alerts found");
-                that._showEmptyAlertsCard();
+            if (vcAlerts.length === 0) {
+                console.warn("[alerts] No VCPLANNER alerts -> empty");
+                that._setEmptyAlertCards();
                 return;
             }
 
-            // Group by message group (category)
-            var alertCounts = {
-                data: { total: 0, success: 0, warning: 0, error: 0 },
-                processJobs: { total: 0, success: 0, warning: 0, error: 0 },
-                interface: { total: 0, success: 0, warning: 0, error: 0 },
-                forecast: { total: 0, success: 0, warning: 0, error: 0 }
-            };
+            // Split into groups
+            var dataAlerts = vcAlerts.filter(a => a.MSGGRP === "DATA");
+            var exceptionalAlerts = vcAlerts.filter(a => a.MSGGRP === "EXCEPTIONAL");
+            var otherAlerts = vcAlerts.filter(a => a.MSGGRP !== "DATA" && a.MSGGRP !== "EXCEPTIONAL");
 
-            processAlerts.forEach(function (alert) {
-                var msgGrp = alert.MSGGRP || "";
-                var msgText = alert.MSGTXT || "";
+            console.log("[alerts] Data:", dataAlerts.length, "Exceptional:", exceptionalAlerts.length, "Others:", otherAlerts.length);
 
-                // Determine category based on MSGGRP
-                if (msgGrp === "DATA") {
-                    alertCounts.data.total++;
-                    alertCounts.data.success += alert.SUCCESS_COUNT || 0;
-                    alertCounts.data.warning += alert.WARNING_COUNT || 0;
-                    alertCounts.data.error += alert.ERROR_COUNT || 0;
-                } else if (msgGrp === "PROCESS_JOBS") {
-                    alertCounts.processJobs.total++;
-                    alertCounts.processJobs.success += alert.SUCCESS_COUNT || 0;
-                    alertCounts.processJobs.warning += alert.WARNING_COUNT || 0;
-                    alertCounts.processJobs.error += alert.ERROR_COUNT || 0;
+            // === 1️⃣ Data Alerts ===
+            var dataAlertsCardData = dataAlerts.map((a, idx) => ({
+                id: a.PROCESS_ID || a.MSGID || ("data-" + idx),
+                title: a.MSGTXT || "Data alert",
+                description: a.ADDL_INFO || a.MSGTXT || "",
+                success: Number(a.SUCCESS_COUNT || 0),
+                warning: Number(a.WARNING_COUNT || 0),
+                error: Number(a.ERROR_COUNT || 0),
+                icon: "sap-icon://database"
+            }));
+
+            // === 2️⃣ Exceptional Alerts ===
+            var exceptionalAlertsCardData = exceptionalAlerts.map((a, idx) => ({
+                id: a.PROCESS_ID || a.MSGID || ("exception-" + idx),
+                title: a.MSGTXT || "Exceptional alert",
+                description: a.ADDL_INFO || a.MSGTXT || "",
+                success: Number(a.SUCCESS_COUNT || 0),
+                warning: Number(a.WARNING_COUNT || 0),
+                error: Number(a.ERROR_COUNT || 0),
+                icon: "sap-icon://alert"
+            }));
+
+            // === 3️⃣ System Alerts (Dynamic MSGGRP grouping) ===
+            var dynamicGroups = {};
+
+            otherAlerts.forEach(a => {
+                var grp = (a.MSGGRP || "OTHER").trim();
+                if (!dynamicGroups[grp]) {
+                    dynamicGroups[grp] = {
+                        category: grp,
+                        count: 0,
+                        success: 0,
+                        warning: 0,
+                        error: 0,
+                        icon: that._getDynamicIcon(grp)
+                    };
                 }
 
-                // Additional categorization based on message text if needed
-                if (msgText.includes("INTERFACE")) {
-                    alertCounts.interface.total++;
-                    alertCounts.interface.success += alert.SUCCESS_COUNT || 0;
-                    alertCounts.interface.warning += alert.WARNING_COUNT || 0;
-                    alertCounts.interface.error += alert.ERROR_COUNT || 0;
-                } else if (msgText.includes("Forecast")) {
-                    alertCounts.forecast.total++;
-                    alertCounts.forecast.success += alert.SUCCESS_COUNT || 0;
-                    alertCounts.forecast.warning += alert.WARNING_COUNT || 0;
-                    alertCounts.forecast.error += alert.ERROR_COUNT || 0;
-                }
+                var g = dynamicGroups[grp];
+                g.count += 1;
+                g.success += Number(a.SUCCESS_COUNT || 0);
+                g.warning += Number(a.WARNING_COUNT || 0);
+                g.error += Number(a.ERROR_COUNT || 0);
             });
 
-            // Helper to ensure values are numbers
-            var safeNumber = function (val) {
-                return typeof val === "number" ? val : 0;
-            };
+            var systemAlertsCardData = Object.values(dynamicGroups).filter(g => g.count > 0);
 
-            var processCardData = [
-                // {
-                //     category: "Data Changes",
-                //     count: safeNumber(alertCounts.data.total),
-                //     success: safeNumber(alertCounts.data.success),
-                //     warning: safeNumber(alertCounts.data.warning),
-                //     error: safeNumber(alertCounts.data.error),
-                //     icon: "sap-icon://database"
-                // },
-                {
-                    category: "Process Jobs",
-                    count: safeNumber(alertCounts.processJobs.total),
-                    success: safeNumber(alertCounts.processJobs.success),
-                    warning: safeNumber(alertCounts.processJobs.warning),
-                    error: safeNumber(alertCounts.processJobs.error),
-                    icon: "sap-icon://process"
-                },
-                {
-                    category: "Interface",
-                    count: safeNumber(alertCounts.interface.total),
-                    success: safeNumber(alertCounts.interface.success),
-                    warning: safeNumber(alertCounts.interface.warning),
-                    error: safeNumber(alertCounts.interface.error),
-                    icon: "sap-icon://connected"
-                },
-                {
-                    category: "Forecast",
-                    count: safeNumber(alertCounts.forecast.total),
-                    success: safeNumber(alertCounts.forecast.success),
-                    warning: safeNumber(alertCounts.forecast.warning),
-                    error: safeNumber(alertCounts.forecast.error),
-                    icon: "sap-icon://trend-up"
-                }
-            ].filter(function (item) {
-                return item.count > 0; // Only show categories with alerts
-            });
+            console.log("[alerts] Final counts -> Data:", dataAlertsCardData.length, ", System:", systemAlertsCardData.length, ", Exceptional:", exceptionalAlertsCardData.length);
 
-            console.log("Process card data:", processCardData);
+            // === Create Manifests ===
+            var dataManifest = that._createListCardManifest("Data Alerts", "Issues in VC Planner data processing", dataAlertsCardData);
+            var systemManifest = that._createGroupCardManifest("System Alerts", "Aggregated system alerts", systemAlertsCardData);
+            var exceptionManifest = that._createListCardManifest("Exceptional Alerts", "Critical or unhandled issues", exceptionalAlertsCardData);
 
-            // If no data, show empty state
-            if (processCardData.length === 0) {
-                that._showEmptyAlertsCard();
-                return;
+            // === Attach to Cards ===
+            var oSystemCard = that.byId("MyCardId");     // Data alerts
+            var oDataCard = that.byId("MyCardId1");  // System alerts (dynamic)
+            var oExceptionCard = that.byId("MyCardId3"); // Exceptional alerts
+
+            if (oDataCard) {
+                if (dataAlertsCardData.length === 0) (that._showEmptyAlertsCard("Data Alerts", "MyCardId"));
+                else oDataCard.setManifest(dataManifest);
             }
 
-            var oProcessAlertsManifest = {
-                "sap.app": {
-                    "id": "vcp.v4card.processalerts",
-                    "type": "card",
-                    "applicationVersion": { "version": "1.0.0" }
-                },
-                "sap.ui": {
-                    "technology": "UI5",
-                    "deviceTypes": { "desktop": true, "tablet": true, "phone": true }
-                },
+            if (oSystemCard) {
+                if (systemAlertsCardData.length === 0) (that._showEmptyAlertsCard("System Alerts", "MyCardId1"));
+                else oSystemCard.setManifest(systemManifest);
+            }
+
+            if (oExceptionCard) {
+                if (exceptionalAlertsCardData.length === 0) (that._showEmptyAlertsCard("Exceptional Alerts", "MyCardId3"));
+                else oExceptionCard.setManifest(exceptionManifest);
+            }
+
+            console.log("[alerts] Cards updated successfully.");
+        },
+
+        // === 🔧 Helper to build a list card (Data / Exceptional) ===
+        _createListCardManifest: function (title, subtitle, data) {
+            return {
+                "sap.app": { "id": "vcp.v4card." + title.toLowerCase().replace(/\s/g, ''), "type": "card", "applicationVersion": { "version": "1.0.0" } },
+                "sap.ui": { "technology": "UI5" },
                 "sap.card": {
                     "type": "List",
-                    "data": { "json": processCardData,
-                          "configuration": {
-                            "parameters": {
-                                "visibleItems": {
-                                    "value": 5
-                                }
-                            }
-      
-                        }
-                     },
-                   
-
-                    "header": {
-                        "type": "Default",
-                        "title": "Process Alerts",
-                        "subTitle": "System process status overview",
-                        
+                    "data": {
+                        "json": data
                     },
+                    "header": { "title": title, "subTitle": subtitle },
                     "content": {
                         "data": { "path": "/" },
-                          
+                        "item": {
+                            "title": "{title}",
+                            // "description": "{description}",
+                            "icon": { "src": "{icon}" },
+                            // "info": {
+                            //     "value": "✓ {success} | ⚠ {warning} | ✗ {error}",
+                            //     "state": "{= ${error} > 0 ? 'Error' : ${warning} > 0 ? 'Warning' : 'Success' }"
+                            // }
+                        }
+                    },
+                    "footer": {
+                        "paginator": {
+                            "pageSize": 9
+                        }
+                    }
+                }
+            };
+        },
+
+        // === 🔧 Helper to build dynamic grouped system card ===
+        _createGroupCardManifest: function (title, subtitle, data) {
+            data.forEach(item => {
+                if (item.error > 0) item.state = "Error";
+                else if (item.warning > 0) item.state = "Warning";
+                else item.state = "Success";
+                item.targetApp = this._getTargetForCategory(item.category);
+            });
+            return {
+                "sap.app": { "id": "vcp.v4card.systemalerts", "type": "card", "applicationVersion": { "version": "1.0.0" } },
+                "sap.ui": { "technology": "UI5" },
+                "sap.card": {
+                    "type": "List",
+                    "data": { "json": data },
+                    "header": { "title": title, "subTitle": subtitle },
+                    "content": {
+                        "data": { "path": "/" },
                         "item": {
                             "title": "{category}",
                             "description": "{count} alert(s)",
                             "icon": { "src": "{icon}" },
                             "info": {
                                 "value": "✓ {success} | ⚠ {warning} | ✗ {error}",
-                                "state": "{= parseInt(${error}) > 0 ? 'Error' : parseInt(${warning}) > 0 ? 'Warning' : 'Success'}"
-                                
-                               
-                            }
-                        },
-                    },
-                    
+                                "state": "{state}"
+                            },
+                            "actions": [
+                                {
+                                    "type": "Navigation",
+                                    "parameters": {
+                                        "url": "{targetApp}",
+                                        "target": "_blank"
+                                    }
+                                }
+                            ]
+                        }
+                    }
                 }
             };
-
-            var oCard = that.byId("MyCardId");
-            if (oCard) {
-                oCard.setManifest(oProcessAlertsManifest);
-                console.log("Process Alerts card manifest set successfully");
-            } else {
-                console.error("Process Alerts card not found");
+        },
+        _getTargetForCategory: function (category) {
+            switch (category) {
+                case "PROCESS_JOBS":
+                    return "#vcpappvcpjobs-Display"; // semantic object + action (from FLP)
+                case "INTERFACE":
+                    return "#vcpappvcpinterface-Display";
+                default:
+                    return "#Shell-home"; // fallback to Launchpad home
             }
         },
 
-        _showEmptyAlertsCard: function() {
+        // === 🔧 Helper: Empty message card ===
+        _emptyCard: function (title) {
+            return {
+                "sap.card": {
+                    "type": "List",
+                    "header": { "title": title },
+                    "content": { "data": { "json": [{ "text": "No " + title + " found" }] } }
+                }
+            };
+        },
+
+        // === 🔧 Helper: Dynamic icon chooser by MSGGRP keyword ===
+        _getDynamicIcon: function (grp) {
+            var map = {
+                "PROCESS": "sap-icon://process",
+                "INTERFACE": "sap-icon://connected",
+                "FORECAST": "sap-icon://trend-up",
+                "JOB": "sap-icon://activities",
+                "MASTER": "sap-icon://database",
+                "PLAN": "sap-icon://calendar",
+                "INVENTORY": "sap-icon://box",
+                "SCHEDULE": "sap-icon://appointment"
+            };
+            for (var key in map) {
+                if (grp.toUpperCase().includes(key)) return map[key];
+            }
+            return "sap-icon://message-warning";
+        },
+
+        // === 🔧 Helper: Sets all 3 cards empty ===
+        _setEmptyAlertCards: function () {
+            var that = this;
+            var oCardA = that.byId("MyCardId"), oCardB = that.byId("MyCardId1"), oCardC = that.byId("MyCardId3");
+            if (oCardA) oCardA.setManifest(that._emptyCard("System Alerts"));
+            if (oCardB) oCardB.setManifest(that._emptyCard("Data Alerts"));
+            if (oCardC) oCardC.setManifest(that._emptyCard("Exceptional Alerts"));
+        }
+
+        ,
+
+
+        _showEmptyAlertsCard: function (title, id) {
             var that = this;
             var oEmptyManifest = {
                 "sap.app": {
@@ -613,8 +711,8 @@ sap.ui.define([
                     "type": "List",
                     "header": {
                         "type": "Default",
-                        "title": "Process Alerts",
-                        "subTitle": "No active alerts found"
+                        "title": title,
+                        "subTitle": "No active " + title + " found"
                     },
                     "content": {
                         "item": {
@@ -626,7 +724,7 @@ sap.ui.define([
                 }
             };
 
-            var oCard = that.byId("MyCardId1");
+            var oCard = that.byId(id);
             if (oCard) {
                 oCard.setManifest(oEmptyManifest);
                 console.log("Empty alerts card set");
@@ -637,7 +735,7 @@ sap.ui.define([
         // Global variables to store token and URL (shared between both cards)
 
         // Function to load Data Alerts card (second card)
-      
+
         loadDataAlertsCard: function () {
             var that = this;
             var oModel = this.getOwnerComponent().getModel();
@@ -969,6 +1067,23 @@ sap.ui.define([
             window._globalAlertsUrl = null;
             window._globalTokenExpiry = null;
             console.log("Alert token cache cleared");
+        },
+        onLocationChange: function () {
+            var selectedData = that.byId("LocationSelect").getSelectedKey();
+            var filteredProdData = that.prodData.filter(a => a.DEMAND_LOC === selectedData);
+            var oJSONProduct = new sap.ui.model.json.JSONModel({ results2: filteredProdData });
+            that.getView().setModel(oJSONProduct, "prodModel");
+        },
+        onGetData: function () {
+
+        },
+        onResetData: function () {
+            var oJSONProduct = new sap.ui.model.json.JSONModel({ results2: that.prodData });
+            that.getView().setModel(oJSONProduct, "prodModel");
+            var oJSONLocation = new sap.ui.model.json.JSONModel({ results1: that.locationData });
+            that.getView().setModel(oJSONLocation, "locModel");
+            that.byId("LocationSelect").setSelectedKey("");
+            that.byId("productSelect").setSelectedKey("");
         }
     });
 });
