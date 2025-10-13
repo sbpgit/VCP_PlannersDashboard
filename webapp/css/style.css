@@ -18,7 +18,7 @@
             backdrop-filter: blur(10px);
             border-radius: 20px;
             padding: 30px;
-            margin-bottom: 30px;
+            margin-bottom: 10px;
             box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
         }
 
@@ -103,7 +103,7 @@
             overflow: hidden;
             margin-bottom: 10px;
         }
-
+/* 
         .quickHelpRibbon {
     position: fixed;
     right: 13px;
@@ -114,7 +114,7 @@
     border-radius: 8px 8px 0 0;
     padding: 0.5rem 1rem;
     z-index: 1000;
-}
+} */
 
 
 
@@ -139,24 +139,84 @@
     border-radius: 4px!important;
 }
 
+/* === Dashboard Layout === */
+.main-dashboard {
+    display: flex;
+    flex-direction: column;
+    gap: 10px; /* vertical spacing between rows */
+}
 
-       
+/* Card container layout */
+.card-container {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-around;
+    align-items: flex-start;
+    gap: 20px;
+    margin: 0 !important;
+    padding: 0 !important;
+}
 
+/* Card layout and base styling */
+.card-container card\:Card {
+    flex: 1 1 30%;
+    max-width: 33%;
+    min-width: 300px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    transition: all 0.3s ease;
+    transform: translateY(0);
+    will-change: transform, box-shadow;
+}
 
-      
+/* ✅ 3D Lift-Up Hover Effect */
+.card-container card\:Card:hover {
+    transform: translateY(-10px); /* Lifts up slightly */
+    box-shadow: 0 12px 25px rgba(0, 0, 0, 0.18);
+    z-index: 5;
+}
 
+/* ✅ Smooth fade-in animation on load */
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(15px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
 
-       
+.card-container card\:Card {
+    animation: fadeInUp 0.5s ease forwards;
+}
 
-       
+/* Responsive design */
+@media (max-width: 1400px) {
+    .card-container card\:Card {
+        flex: 1 1 45%;
+        max-width: 45%;
+    }
+}
 
+@media (max-width: 800px) {
+    .card-container card\:Card {
+        flex: 1 1 90%;
+        max-width: 90%;
+    }
+}
 
-
-    
-
-
-      
-
-  
-      
-
+/* Fixed Quick Help Ribbon */
+.quickHelpRibbon {
+    position: fixed;
+    right: 13px;
+    top: 40%;
+    transform: rotate(-90deg);
+    transform-origin: right bottom;
+    color: white;
+    border-radius: 8px 8px 0 0;
+    padding: 0.5rem 1rem;
+    z-index: 1000;
+}

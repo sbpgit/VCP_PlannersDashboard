@@ -9,7 +9,7 @@
 
                     <!-- Logo & Title -->
                     <HBox class="logo-section" alignItems="Center">
-                        <Image class="logo" src="image/logo.png" />
+                        <Image class="logo" id="idHeaderImage" />
                         <VBox class="title-section">
                             <Title text="VC Planner Dashboard" level="H1" />
                             <Text text="Sales &amp; Operations Planning for Configurable Products" />
@@ -63,23 +63,26 @@
             </VBox>
 
             <!-- MAIN CONTENT: 3 CARDS -->
-            <HBox class="card-container" fitContainer="true" alignItems="Start" justifyContent="SpaceAround"
-                wrap="Wrap">
-                <items>
-                    <card:Card id="MyCardId" width="350px" height="400px" />
-                    <card:Card id="MyCardId1" width="700px" height="400px" />
-                    <card:Card id="MyCardId3" width="300px" height="400px" manifest="" manifestChanges="[]" />
-                    <Button id="quickHelpRibbon" text="Quick Help" icon="sap-icon://sys-help" press="onOpenQuickHelp"
-                        class="quickHelpRibbon" />
-                </items>
-            </HBox>
-            <HBox class="card-container" fitContainer="true" alignItems="Start" justifyContent="SpaceAround"
-                wrap="Wrap">
-                <items>
-                    <card:Card id="MyCardId2" width="800px" height="500px" manifest="" manifestChanges="[]" />
+            <VBox class="main-dashboard">
+    <!-- Row 1 -->
+    <HBox class="card-container" alignItems="Start" justifyContent="SpaceAround" wrap="Wrap">
+        <items>
+            <card:Card id="MyCardId" width="350px" height="400px"/>
+            <card:Card id="MyCardId1" width="700px" height="400px"/>
+            <card:Card id="MyCardId3" width="300px" height="400px"/>
+            <Button id="quickHelpRibbon" text="Quick Help" icon="sap-icon://sys-help"
+                    press="onOpenQuickHelp" class="quickHelpRibbon"/>
+        </items>
+    </HBox>
 
-                </items>
-            </HBox>
+    <!-- Row 2 -->
+    <HBox class="card-container" alignItems="Start" justifyContent="SpaceAround" wrap="Wrap">
+        <items>
+            <card:Card id="MyCardId2" width="800px" height="500px"/>
+        </items>
+    </HBox>
+</VBox>
+
         </content>
     </Page>
 </mvc:View>

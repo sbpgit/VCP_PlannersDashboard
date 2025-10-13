@@ -10,8 +10,12 @@ sap.ui.define([
             that = this;
             that.skip = 0;
             that.oModel = this.getOwnerComponent().getModel();
+            var sRootPath = jQuery.sap.getModulePath("vcp/vcplanner", "/");
+            this.byId("idHeaderImage").setSrc(sRootPath + "image/logo.png");
+
         },
         onAfterRendering: function () {
+             sap.ui.core.BusyIndicator.show();
             that.data = [], that.locationData = [], that.prodData = [];
             that.getLocProd();
         },
@@ -74,7 +78,33 @@ sap.ui.define([
             var that = this;
             var oModel = this.getOwnerComponent().getModel();
 
-            oModel.read("/getForecastSnapshotLag", {
+            // Get selected keys
+            var locSelectedKey = that.byId("LocationSelect").getSelectedKey();
+            var prodSelectedKey = that.byId("productSelect").getSelectedKey();
+
+            // Initialize filter array
+            var aFilters = [];
+
+            // ✅ Add filters only when values exist
+            if (locSelectedKey) {
+                aFilters.push(new sap.ui.model.Filter("LOCATION_ID", sap.ui.model.FilterOperator.EQ, locSelectedKey));
+            }
+
+            if (prodSelectedKey) {
+                aFilters.push(new sap.ui.model.Filter("PRODUCT_ID", sap.ui.model.FilterOperator.EQ, prodSelectedKey));
+            }
+
+            // ✅ If there are filters, combine them with OR
+            var oFilterCondition = null;
+            if (aFilters.length > 0) {
+                oFilterCondition = new sap.ui.model.Filter({
+                    filters: aFilters,
+                    and: false // "false" = OR condition
+                });
+            }
+
+            // ✅ Build read parameters dynamically
+            var mParameters = {
                 success: function (oData) {
                     sap.ui.core.BusyIndicator.show();
                     var chartData = that._prepareChartData(oData.results);
@@ -86,7 +116,16 @@ sap.ui.define([
                     console.error("Read failed for forecast:", oError);
                     MessageBox.error("Failed to load forecast data: " + oError.message);
                 }
-            });
+            };
+
+            // ✅ Only attach filters if they exist
+            if (oFilterCondition) {
+                mParameters.filters = [oFilterCondition];
+            }
+
+            // ✅ Call OData service
+            oModel.read("/getForecastSnapshotLag", mParameters);
+
         },
 
         // -------------------
@@ -96,18 +135,56 @@ sap.ui.define([
             var that = this;
             var oModel = this.getOwnerComponent().getModel();
 
-            oModel.read("/getAssemblySnapshotLag", {
+            var locSelectedKeyAsmb = that.byId("LocationSelect").getSelectedKey();
+            var prodSelectedKeyAsmb = that.byId("productSelect").getSelectedKey();
+
+            var aFilters = [];
+
+            // ✅ Add filters only if values are selected
+            if (locSelectedKeyAsmb) {
+                aFilters.push(new sap.ui.model.Filter("LOCATION_ID", sap.ui.model.FilterOperator.EQ, locSelectedKeyAsmb));
+            }
+
+            if (prodSelectedKeyAsmb) {
+                aFilters.push(new sap.ui.model.Filter("PRODUCT_ID", sap.ui.model.FilterOperator.EQ, prodSelectedKeyAsmb));
+            }
+
+            // ✅ Combine filters only if both exist
+            var oCombinedFilter = null;
+            if (aFilters.length > 0) {
+                oCombinedFilter = new sap.ui.model.Filter({
+                    filters: aFilters,
+                    and: true // combine with AND logic
+                });
+            }
+
+            // ✅ Prepare read options
+            var oReadOptions = {
                 success: function (oData) {
                     var chartData = that._prepareChartData(oData.results);
-                    var oManifest = that._buildCardManifest(chartData, "Assembly Snapshot Lag Analysis", "Assembly", oData.results);
+                    var oManifest = that._buildCardManifest(
+                        chartData,
+                        "Assembly Snapshot Lag Analysis",
+                        "Assembly",
+                        oData.results
+                    );
                     that._applyCardManifest("MyCardId2", oManifest);
                 },
                 error: function (oError) {
                     console.error("Read failed for assembly:", oError);
-                    MessageBox.error("Failed to load assembly data: " + oError.message);
+                    sap.m.MessageBox.error("Failed to load assembly data: " + oError.message);
                 }
-            });
+            };
+
+            // ✅ Add filters only if present
+            if (oCombinedFilter) {
+                oReadOptions.filters = [oCombinedFilter];
+            }
+
+            // ✅ Perform the OData read
+            oModel.read("/getAssemblySnapshotLag", oReadOptions);
         },
+
 
         // -------------------
         // Utility: transform data into chart format
@@ -409,6 +486,30 @@ sap.ui.define([
                     requestHeaders["Authorization"] = "Bearer " + token;
                     console.log("Added Authorization header, skipping x-csrf-token for CORS");
                 }
+                var sLocation = that.byId("LocationSelect").getSelectedKey();
+                var sProduct = that.byId("productSelect").getSelectedKey();
+
+                //  fullAlertsUrl = baseUrl + "/catalog/getPlannerAlerts"; // base URL (no filter yet)
+
+                // ✅ Build filter string dynamically only when needed
+                var aFilterParts = [];
+
+                if (sLocation) {
+                    aFilterParts.push("LOCATION_ID eq '" + encodeURIComponent(sLocation) + "'");
+                }
+
+                if (sProduct) {
+                    aFilterParts.push("PRODUCT_ID eq '" + encodeURIComponent(sProduct) + "'");
+                }
+
+                // ✅ If at least one filter is present, append $filter param
+                if (aFilterParts.length > 0) {
+                    var sFilter = "$filter=" + aFilterParts.join(" or "); // or "and" if needed
+                    fullAlertsUrl += "?" + sFilter;
+                }
+
+                // ✅ Final URL for debugging
+                console.log("Requesting:", fullAlertsUrl);
 
                 $.ajax({
                     url: fullAlertsUrl,
@@ -421,12 +522,11 @@ sap.ui.define([
                         that._processAlertsData(oData);
                     },
                     error: function (jqXHR, textStatus, errorThrown) {
-                        console.error("=== Endpoint failed:", endpoint);
+                        console.error("=== Endpoint failed:", fullAlertsUrl);
                         console.error("Status:", jqXHR.status, jqXHR.statusText);
-
-
                     }
                 });
+
             };
 
             // Start trying endpoints
@@ -547,7 +647,7 @@ sap.ui.define([
             // === Create Manifests ===
             var dataManifest = that._createListCardManifest("Data Alerts", "Issues in VC Planner data processing", dataAlertsCardData);
             var systemManifest = that._createGroupCardManifest("System Alerts", "Aggregated system alerts", systemAlertsCardData);
-            var exceptionManifest = that._createListCardManifest("Exceptional Alerts", "Critical or unhandled issues", exceptionalAlertsCardData);
+            var exceptionManifest = that._createListCardManifest("Exception Alerts", "Critical or unhandled issues", exceptionalAlertsCardData);
 
             // === Attach to Cards ===
             var oSystemCard = that.byId("MyCardId");     // Data alerts
@@ -565,7 +665,7 @@ sap.ui.define([
             }
 
             if (oExceptionCard) {
-                if (exceptionalAlertsCardData.length === 0) (that._showEmptyAlertsCard("Exceptional Alerts", "MyCardId3"));
+                if (exceptionalAlertsCardData.length === 0) (that._showEmptyAlertsCard("Exception Alerts", "MyCardId3"));
                 else oExceptionCard.setManifest(exceptionManifest);
             }
 
@@ -1075,15 +1175,18 @@ sap.ui.define([
             that.getView().setModel(oJSONProduct, "prodModel");
         },
         onGetData: function () {
-
+            that._loadForecastCard();
+            that.loadProcessAlertsCard();
         },
         onResetData: function () {
-            var oJSONProduct = new sap.ui.model.json.JSONModel({ results2: that.prodData });
-            that.getView().setModel(oJSONProduct, "prodModel");
-            var oJSONLocation = new sap.ui.model.json.JSONModel({ results1: that.locationData });
-            that.getView().setModel(oJSONLocation, "locModel");
-            that.byId("LocationSelect").setSelectedKey("");
-            that.byId("productSelect").setSelectedKey("");
+            // var oJSONProduct = new sap.ui.model.json.JSONModel({ results2: that.prodData });
+            // that.getView().setModel(oJSONProduct, "prodModel");
+            // var oJSONLocation = new sap.ui.model.json.JSONModel({ results1: that.locationData });
+            // that.getView().setModel(oJSONLocation, "locModel");
+            // that.byId("LocationSelect").setSelectedKey("");
+            // that.byId("productSelect").setSelectedKey("");
+            sap.ui.core.BusyIndicator.show();
+            that.onAfterRendering();
         }
     });
 });
